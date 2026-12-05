@@ -1,0 +1,73 @@
+#!/usr/bin/make -f
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 The Blueberry Pie OS Authors
+
+ifneq ($(shell pwd -P | LC_ALL=C awk '!/^[A-Za-z0-9\/._+~-]+$$/ { bad = 1 } END { print ((bad || NR != 1) ? "bad" : "ok") }'),ok)
+$(error debian/rules: the path of the tree may have only letters, digits and /._+~-: $(CURDIR))
+endif
+ifneq ($(CURDIR),$(shell pwd -P))
+$(error debian/rules: make does not see the path of the tree as the shell does)
+endif
+ifneq ($(shell test -L debian -o -L debian/build -o -L debian/files.new && echo link; \
+	test -d debian/build && find debian/build -mindepth 1 -maxdepth 1 -type l; \
+	test -d debian/build/pie && find debian/build/pie -mindepth 1 -type l \( -xtype d -o \
+		\( ! -path debian/build/pie/bin/install_name_tool ! -path debian/build/pie/bin/otool \) \)),)
+$(error debian/rules: debian, debian/build or something rules.mk writes in it is a symlink)
+endif
+
+include /usr/share/pietoolchain/rules.mk
+
+SRC := $(W)/src
+export PIE_REPRO_SOURCE := $(SRC)
+
+DYLIB := $(OBJ)/libsqlite3.dylib
+SHELL_BIN := $(OBJ)/sqlite3
+
+OPTIONS := -DSQLITE_THREADSAFE=2 -DSQLITE_USE_URI=1 -DSQLITE_DEFAULT_MEMSTATUS=0 \
+	-DSQLITE_DEFAULT_CKPTFULLFSYNC=1 -DSQLITE_DEFAULT_WAL_SYNCHRONOUS=1 \
+	-DSQLITE_DEFAULT_JOURNAL_SIZE_LIMIT=32768 -DSQLITE_MAX_LENGTH=2147483645 \
+	-DSQLITE_MAX_VARIABLE_NUMBER=500000 -DSQLITE_MAX_MMAP_SIZE=1073741824 \
+	-DSQLITE_ENABLE_API_ARMOR -DSQLITE_ENABLE_BYTECODE_VTAB \
+	-DSQLITE_ENABLE_COLUMN_METADATA -DSQLITE_ENABLE_DBPAGE_VTAB -DSQLITE_ENABLE_DBSTAT_VTAB \
+	-DSQLITE_ENABLE_EXPLAIN_COMMENTS -DSQLITE_ENABLE_FTS3_PARENTHESIS \
+	-DSQLITE_ENABLE_FTS3_TOKENIZER -DSQLITE_ENABLE_FTS4 -DSQLITE_ENABLE_FTS5 \
+	-DSQLITE_ENABLE_LOCKING_STYLE=1 -DSQLITE_ENABLE_MATH_FUNCTIONS -DSQLITE_ENABLE_NORMALIZE \
+	-DSQLITE_ENABLE_PREUPDATE_HOOK -DSQLITE_ENABLE_RTREE -DSQLITE_ENABLE_SESSION \
+	-DSQLITE_ENABLE_SNAPSHOT -DSQLITE_ENABLE_STMT_SCANSTATUS -DSQLITE_ENABLE_UNKNOWN_SQL_FUNCTION \
+	-DSQLITE_HAVE_ISNAN -DSQLITE_OMIT_AUTORESET
+SHELL_OPTIONS := -DSQLITE_ENABLE_BYTECODE_VTAB -DSQLITE_ENABLE_COLUMN_METADATA \
+	-DSQLITE_ENABLE_DBPAGE_VTAB -DSQLITE_ENABLE_MATH_FUNCTIONS -DSQLITE_ENABLE_NORMALIZE \
+	-DSQLITE_ENABLE_SESSION -DSQLITE_ENABLE_STMT_SCANSTATUS -DHAVE_EDITLINE=1 -DSQLITE_HAVE_ZLIB=1
+
+$(OBJ)/.prepared: debian/rules
+	rm -rf $(SRC) && mkdir -p $(SRC) $(OBJ)
+	cd $(SRCROOT) && find . -mindepth 1 -maxdepth 1 ! -name debian ! -name .pc ! -name .git -exec cp -a -t $(SRC) -- {} +
+	cd $(SRC) && find . -type l -exec sh -c 's=$$(pwd -P); for l; do case "$$(realpath -m -- "$$l")" in "$$s"|"$$s"/*) ;; *) echo "debian/rules: $$l leads outside the copy" >&2; exit 1;; esac; done' sh {} +
+	touch $@
+
+$(OBJ)/sqlite3.o: $(OBJ)/.prepared
+	$(CC) $(BASE_CFLAGS) -DHAVE_LOCALTIME_R=1 $(OPTIONS) -c $(SRC)/sqlite3.c -o $@
+
+$(OBJ)/shell.o: $(OBJ)/.prepared
+	$(CC) $(BASE_CFLAGS) $(SHELL_OPTIONS) -c $(SRC)/shell.c -o $@
+
+$(DYLIB): $(OBJ)/sqlite3.o
+	$(CC) $(BASE_LDFLAGS) -dynamiclib -install_name /usr/lib/libsqlite3.dylib \
+		-compatibility_version 9 -current_version $(PIE_UPSTREAM_VERSION) $< -o $@
+
+$(SHELL_BIN): $(OBJ)/shell.o $(DYLIB)
+	$(CC) $(BASE_LDFLAGS) $< $(DYLIB) -ledit -lz -o $@
+
+install: $(DYLIB) $(SHELL_BIN)
+	install -d $(ROOT)/usr/lib/pkgconfig $(ROOT)/usr/include $(ROOT)/usr/bin $(ROOT)/usr/share/man/man1
+	install -m 755 $(DYLIB) $(ROOT)/usr/lib/
+	ln -sf libsqlite3.dylib $(ROOT)/usr/lib/libsqlite3.0.dylib
+	install -m 755 $(SHELL_BIN) $(ROOT)/usr/bin/sqlite3
+	install -m 644 $(SRC)/sqlite3.1 $(ROOT)/usr/share/man/man1/
+	install -m 644 $(SRC)/sqlite3.h $(SRC)/sqlite3ext.h $(ROOT)/usr/include/
+	sed -e 's|@prefix@|/usr|; s|@exec_prefix@|$${prefix}|; s|@libdir@|$${exec_prefix}/lib|' \
+		-e 's|@includedir@|$${prefix}/include|; s|@PACKAGE_VERSION@|$(PIE_UPSTREAM_VERSION)|' \
+		-e 's|^Libs.private:.*|Libs.private:|' \
+		$(SRC)/sqlite3.pc.in > $(ROOT)/usr/lib/pkgconfig/sqlite3.pc
+
+.PHONY: install

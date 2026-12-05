@@ -1,0 +1,5 @@
+sqlite (3.54.1+ds1-1) blueberry-pie-os; urgency=medium
+
+  * SQLite 3.54.1
+
+ -- Maxwell <maxwell@blueberrypieos.com>  Thu, 26 Nov 2026 18:53:41 +0000

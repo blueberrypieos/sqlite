@@ -1,0 +1,24 @@
+Source: sqlite
+Section: community/database
+Priority: optional
+Maintainer: Maxwell <maxwell@blueberrypieos.com>
+Build-Depends: pietoolchain-host (>= 0.3.0), pietoolchain-sdk (>= 0.3.1)
+Standards-Version: 4.7.4
+Homepage: https://sqlite.org/
+Vcs-Git: https://github.com/blueberrypieos/sqlite.git -b blueberry-pie-os/latest
+Vcs-Browser: https://github.com/blueberrypieos/sqlite
+Rules-Requires-Root: no
+
+Package: sqlite3
+Architecture: darwin-arm64
+Depends: libedit (>= 65+ds1-2), libsystem (>= 1356-3), zlib (>= 1.4+ds1-1)
+Description: SQL database engine: library and command-line shell
+ SQLite is an embedded SQL database engine. This package contains its
+ shared library, interactive shell and manual page.
+
+Package: sqlite3-dev
+Architecture: darwin-arm64
+Section: community/libdevel
+Depends: sqlite3 (= ${binary:Version})
+Description: SQLite development files
+ Headers and pkg-config metadata for building against libsqlite3.
